@@ -1,0 +1,220 @@
+<!-- ... existing code ... -->
+          <div class="p-4 rounded-2xl bg-[#121620] border border-amber-500/30">
+            <span class="text-amber-300 block">إجمالي الفلوس المحصّلة</span>
+            <strong id="drvSumTotal" class="text-lg font-black text-amber-400 mt-0.5 block">0 ج.م</strong>
+          </div>
+        </div>
+
+        <!-- تفصيل حساب السائق: المحصّل من العملاء، مستحقات السائق، وصافي المطعم -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-3.5 rounded-2xl bg-[#0e121b] border border-sky-500/25">
+            <span class="text-sky-300 block">إجمالي الفلوس التي استلمها السائق (كاش/إجمالي)</span>
+            <strong id="drvSumCollected" class="text-base font-black text-sky-400 mt-0.5 block">0 ج.م</strong>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[#0e121b] border border-emerald-500/25">
+            <span class="text-emerald-300 block">مستحقات السائق من الطلبات المسلّمة</span>
+            <strong id="drvSumEarnedDone" class="text-base font-black text-emerald-400 mt-0.5 block">0 ج.م</strong>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-[#0e121b] border border-orange-500/25">
+            <span class="text-orange-300 block">المبلغ الواجب توريده للمطعم / الإدارة</span>
+            <strong id="drvSumDueToRest" class="text-base font-black text-orange-400 mt-0.5 block">0 ج.م</strong>
+          </div>
+        </div>
+
+        <div id="driverOrdersContainer" class="space-y-3"></div>
+<!-- ... existing code ... -->
+          <div class="p-4 rounded-2xl bg-[#121620] border border-sky-500/30">
+            <span class="text-sky-300 block">إجمالي الفلوس الكلي</span>
+            <strong id="admSumTotal" class="text-xl font-black text-sky-400 mt-1 block">0 ج.م</strong>
+          </div>
+        </div>
+
+        <!-- ملخص حسابات السائقين وصافي المطاعم للأدمن -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-4 rounded-2xl bg-[#0e121b] border border-emerald-500/25">
+            <span class="text-emerald-300 block">إجمالي مستحقات السائقين (التوصيل)</span>
+            <strong id="admSumDriverPay" class="text-lg font-black text-emerald-400 mt-1 block">0 ج.م</strong>
+          </div>
+          <div class="p-4 rounded-2xl bg-[#0e121b] border border-amber-500/25">
+            <span class="text-amber-300 block">صافي حساب المطاعم (الوجبات)</span>
+            <strong id="admSumRestNet" class="text-lg font-black text-amber-400 mt-1 block">0 ج.م</strong>
+          </div>
+          <div class="p-4 rounded-2xl bg-[#0e121b] border border-purple-500/25">
+            <span class="text-purple-300 block">الطلبات المسلّمة / قيد التوصيل</span>
+            <strong id="admOrdersBreakdown" class="text-sm font-black text-purple-300 mt-1 block">0 مسلّم • 0 بالخط</strong>
+          </div>
+        </div>
+
+        <!-- كشف حساب مفصل لكل سائق -->
+        <div class="bg-[#121620] border border-white/10 rounded-3xl p-5 space-y-3">
+          <h3 class="text-base font-black text-emerald-400">كشف حساب السائقين (كل سائق حصل كام وعليه كام)</h3>
+          <div id="adminDriversLedger" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- ربط قاعدة بيانات خارجية / نسخ احتياطي واستعادة -->
+<!-- ... existing code ... -->
+    let drivers = ['أحمد', 'محمود'];
+    let driverPayConfig = { mode: 'full_fee', percent: 100 };
+    let orders = DEFAULT_ORDERS.slice();
+    let remoteApiUrl = '';
+<!-- ... existing code ... -->
+    async function persistAllToDatabase() {
+      const snapshot = {
+        restaurants: QOUS_RESTAURANTS,
+        dishes: MENU_DISHES,
+        drivers,
+        driverPayConfig,
+        orders,
+        remoteApiUrl,
+        updatedAt: new Date().toISOString()
+      };
+<!-- ... existing code ... -->
+      if (saved) {
+        if (Array.isArray(saved.restaurants) && saved.restaurants.length) QOUS_RESTAURANTS = saved.restaurants;
+        if (Array.isArray(saved.dishes) && saved.dishes.length) MENU_DISHES = saved.dishes;
+        if (Array.isArray(saved.drivers) && saved.drivers.length) drivers = saved.drivers;
+        if (saved.driverPayConfig && typeof saved.driverPayConfig === 'object') {
+          driverPayConfig = { ...driverPayConfig, ...saved.driverPayConfig };
+        }
+        if (Array.isArray(saved.orders) && saved.orders.length) orders = saved.orders;
+        if (typeof saved.remoteApiUrl === 'string') remoteApiUrl = saved.remoteApiUrl;
+      }
+<!-- ... existing code ... -->
+    // السائق وحسابه + تصوير العميل والأوردر عند التسليم + الأدمن
+    // =========================================================================
+    function calcDriverOrderShare(order) {
+      const fee = Number(order.deliveryFee ?? 20) || 0;
+      const pct = Number(driverPayConfig.percent ?? 100);
+      if (driverPayConfig.mode === 'percent') {
+        return Math.round((fee * Math.max(0, Math.min(100, pct))) / 100);
+      }
+      return fee;
+    }
+
+    function updateFinanceTotals() {
+      const selectedDrv = document.getElementById('driverNameSelect')?.value || '';
+      const drvOrders = selectedDrv
+        ? orders.filter(o => o.driver === selectedDrv || (!o.driver && o.status === 'new'))
+        : orders;
+
+      const drvCustSum = drvOrders.reduce((s, o) => s + (Number(o.itemsSubtotal) || 0), 0);
+      const drvFeeSum = drvOrders.reduce((s, o) => s + calcDriverOrderShare(o), 0);
+      const drvTotalSum = drvOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+
+      const drvCollectedOrders = selectedDrv
+        ? orders.filter(o => o.driver === selectedDrv && o.status === 'done')
+        : orders.filter(o => o.status === 'done');
+
+      const drvCollectedTotal = drvCollectedOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+      const drvEarnedDone = drvCollectedOrders.reduce((s, o) => s + calcDriverOrderShare(o), 0);
+      const drvDueToRest = Math.max(0, drvCollectedTotal - drvEarnedDone);
+
+      const admCustSum = orders.reduce((s, o) => s + (Number(o.itemsSubtotal) || 0), 0);
+      const admFeeSum = orders.reduce((s, o) => s + calcDriverOrderShare(o), 0);
+      const admTotalSum = orders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+
+      const doneCount = orders.filter(o => o.status === 'done').length;
+      const activeCount = orders.filter(o => o.status === 'taken').length;
+
+      const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+      };
+      setText('drvSumCustomer', `${drvCustSum} ج.م`);
+      setText('drvSumDelivery', `${drvFeeSum} ج.م`);
+      setText('drvSumTotal', `${drvTotalSum} ج.م`);
+      setText('drvSumCollected', `${drvCollectedTotal} ج.م`);
+      setText('drvSumEarnedDone', `${drvEarnedDone} ج.م`);
+      setText('drvSumDueToRest', `${drvDueToRest} ج.م`);
+
+      setText('admSumCustomer', `${admCustSum} ج.م`);
+      setText('admSumDelivery', `${admFeeSum} ج.م`);
+      setText('admSumTotal', `${admTotalSum} ج.م`);
+      setText('admSumDriverPay', `${admFeeSum} ج.م`);
+      setText('admSumRestNet', `${admCustSum} ج.م`);
+      setText('admOrdersBreakdown', `${doneCount} مسلّم • ${activeCount} في الطريق`);
+    }
+
+    function renderAdminDriversLedger() {
+      const container = document.getElementById('adminDriversLedger');
+      if (!container) return;
+
+      const allDriverNames = Array.from(new Set([
+        ...drivers,
+        ...orders.map(o => o.driver).filter(Boolean)
+      ]));
+
+      if (!allDriverNames.length) {
+        container.innerHTML = '<p class="text-xs text-slate-400">لا يوجد سائقون مسجلون.</p>';
+        return;
+      }
+
+      container.innerHTML = allDriverNames.map(name => {
+        const myOrders = orders.filter(o => o.driver === name);
+        const doneOrders = myOrders.filter(o => o.status === 'done');
+        const activeOrders = myOrders.filter(o => o.status === 'taken');
+
+        const earnedDone = doneOrders.reduce((s, o) => s + calcDriverOrderShare(o), 0);
+        const expectedActive = activeOrders.reduce((s, o) => s + calcDriverOrderShare(o), 0);
+        const collectedCash = doneOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+        const toRemit = Math.max(0, collectedCash - earnedDone);
+
+        return `
+          <div class="p-4 rounded-2xl bg-[#0c0f16] border border-white/10 space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <strong class="text-white text-sm"><i class="fa-solid fa-motorcycle text-amber-400 ml-1"></i> السائق: ${name}</strong>
+              <span class="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold">${doneOrders.length} مسلّم / ${activeOrders.length} نشط</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div class="p-2 rounded-xl bg-white/5">
+                <span class="text-slate-400 block">حسابه من المسلّم</span>
+                <strong class="text-emerald-400 font-black text-sm">${earnedDone} ج.م</strong>
+              </div>
+              <div class="p-2 rounded-xl bg-white/5">
+                <span class="text-slate-400 block">متوقع من النشط</span>
+                <strong class="text-amber-300 font-black text-sm">${expectedActive} ج.م</strong>
+              </div>
+              <div class="p-2 rounded-xl bg-white/5">
+                <span class="text-slate-400 block">إجمالي الفلوس المحصّلة</span>
+                <strong class="text-sky-400 font-black text-sm">${collectedCash} ج.م</strong>
+              </div>
+              <div class="p-2 rounded-xl bg-white/5">
+                <span class="text-slate-400 block">عليه توريده للمطعم</span>
+                <strong class="text-orange-400 font-black text-sm">${toRemit} ج.م</strong>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+<!-- ... existing code ... -->
+            <div>
+              <strong class="text-white text-sm">طلب #${o.id} — ${o.rest}</strong>
+              <div class="text-slate-400 mt-0.5">العميل: ${o.custName} • العنوان: ${o.custAddr}</div>
+              <div class="text-slate-300 mt-1 flex flex-wrap gap-3">
+                <span>حساب العميل: <strong class="text-white">${o.itemsSubtotal ?? o.total} ج.م</strong></span>
+                <span>حساب السائق: <strong class="text-emerald-400">${calcDriverOrderShare(o)} ج.م</strong></span>
+                <span>إجمالي الفلوس: <strong class="text-amber-400">${o.total} ج.م</strong></span>
+                <span>الوصول المتوقع: <strong class="text-orange-300">${o.etaText || '—'}</strong></span>
+              </div>
+              ${o.driverLoc ? `<div class="text-[11px] font-mono text-sky-300 mt-1" dir="ltr">Driver GPS: ${o.driverLoc.lat}, ${o.driverLoc.lng}</div>` : ''}
+            </div>
+<!-- ... existing code ... -->
+    function renderAdminOrders() {
+      updateFinanceTotals();
+      renderAdminDriversLedger();
+      document.getElementById('adminOrdersList').innerHTML = orders.map(o => `
+        <div class="p-3.5 rounded-2xl bg-[#0c0f16] border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="space-y-1">
+            <strong class="text-white">طلب #${o.id} — ${o.rest}</strong>
+            <div class="text-slate-400">العميل: ${o.custName} (${o.custPhone}) • حساب العميل: ${o.itemsSubtotal ?? o.total} ج.م • حساب السائق: <span class="text-emerald-400 font-bold">${calcDriverOrderShare(o)} ج.م</span> • الإجمالي: <span class="text-amber-400 font-bold">${o.total} ج.م</span></div>
+            <div class="text-[11px] text-orange-300">الوصول: ${o.etaText || '—'} ${o.driver ? `• السائق: ${o.driver}` : ''} ${o.photo ? '• مرفق صورة تسليم العميل ✅' : ''}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            ${o.photo ? `<img src="${o.photo}" alt="صورة التسليم" class="h-14 w-14 rounded-xl border border-white/15 object-cover" />` : ''}
+            <span class="px-3 py-1 rounded-xl bg-white/10 font-bold text-amber-300">${o.status}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+<!-- ... existing code ... -->
